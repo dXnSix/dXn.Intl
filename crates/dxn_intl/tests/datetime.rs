@@ -94,9 +94,52 @@ fn date_and_time_together() {
 }
 
 #[test]
+fn gregorian_dates_across_locales() {
+    assert_eq!(
+        format("en-US", DateTimeOptions::date(Length::Long), moment()),
+        "October 27, 2026"
+    );
+    assert_eq!(
+        format("hr-HR", DateTimeOptions::date(Length::Long), moment()),
+        "27. listopada 2026."
+    );
+    assert_eq!(
+        format("ja-JP", DateTimeOptions::date(Length::Long), moment()),
+        "2026年10月27日"
+    );
+    let ar = format("ar-EG", DateTimeOptions::date(Length::Long), moment());
+    assert!(ar.contains("أكتوبر"), "unexpected ar-EG date: {ar}");
+}
+
+#[cfg(not(feature = "non-gregorian-calendars"))]
+#[test]
+fn default_uses_gregorian_calendar() {
+    let th = format("th-TH", DateTimeOptions::date(Length::Long), moment());
+    assert!(th.contains("2026"), "expected Gregorian year 2026 in {th}");
+}
+
+#[cfg(feature = "non-gregorian-calendars")]
+#[test]
 fn other_calendars() {
     // Thai uses the Buddhist era.
     assert!(format("th-TH", DateTimeOptions::date(Length::Long), moment()).contains("2569"));
+    // Explicit Japanese era calendar.
+    let jp = format(
+        "ja-JP-u-ca-japanese",
+        DateTimeOptions::date(Length::Long),
+        moment(),
+    );
+    assert!(
+        jp.contains("令和"),
+        "expected Reiwa era in Japanese calendar: {jp}"
+    );
+    // Explicit Hebrew calendar (Oct 27, 2026 falls in Hebrew year 5787).
+    let he = format(
+        "en-US-u-ca-hebrew",
+        DateTimeOptions::date(Length::Long),
+        moment(),
+    );
+    assert!(he.contains("5787"), "expected Hebrew year 5787 in {he}");
 }
 
 #[test]

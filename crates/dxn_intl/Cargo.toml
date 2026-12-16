@@ -21,6 +21,11 @@ icu_experimental.workspace = true
 jiff = { workspace = true, optional = true }
 
 [features]
+default = []
+# All 11 non-Gregorian CLDR calendars (Buddhist, Chinese, Coptic, Dangi, Ethiopian,
+# Hebrew, Hijri, Indian, Japanese, Persian, ROC). When disabled, DateTimeFormatter uses
+# FixedCalendarDateTimeFormatter<Gregorian, ...>.
+non-gregorian-calendars = []
 # Instants in IANA time zones (`DateTime::from_instant`, `DateTime::from_unix_millis_in`), on
 # jiff's copy of the time zone database.
 tz = ["dep:jiff"]

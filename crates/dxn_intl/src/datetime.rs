@@ -1,19 +1,31 @@
 use std::str::FromStr;
 
+#[cfg(not(feature = "non-gregorian-calendars"))]
+use icu::calendar::{Date, Gregorian};
+#[cfg(feature = "non-gregorian-calendars")]
 use icu::calendar::{Date, Iso};
+#[cfg(feature = "non-gregorian-calendars")]
+use icu::datetime::DateTimeFormatter as IcuFormatter;
+use icu::datetime::DateTimeFormatterPreferences;
+#[cfg(not(feature = "non-gregorian-calendars"))]
+use icu::datetime::FixedCalendarDateTimeFormatter as IcuFixedFormatter;
 use icu::datetime::fieldsets::builder::{DateFields as IcuDateFields, FieldSetBuilder};
 use icu::datetime::fieldsets::enums::CompositeDateTimeFieldSet;
 use icu::datetime::options::{Length as IcuLength, TimePrecision as IcuTimePrecision};
-use icu::datetime::{DateTimeFormatter as IcuFormatter, DateTimeFormatterPreferences};
 use icu::locale::Locale;
 use icu::locale::preferences::extensions::unicode::keywords::HourCycle as IcuHourCycle;
 use icu::time::Time;
+#[cfg(feature = "non-gregorian-calendars")]
 use icu_datetime::range::DateRangeFormatter as IcuRangeFormatter;
+#[cfg(not(feature = "non-gregorian-calendars"))]
+use icu_datetime::range::FixedCalendarDateRangeFormatter as IcuFixedRangeFormatter;
 
 use crate::{IntlError, Result};
 
 /// A date and time of day on the ISO (Gregorian) calendar, as a wall clock shows it: no time
-/// zone. A formatter shows it in the locale's own calendar (Buddhist in `th`, …).
+/// zone. By default a formatter shows it on the Gregorian calendar in the locale's words and
+/// order; with the `non-gregorian-calendars` feature, it shows it in the locale's own calendar
+/// (Buddhist in `th`, …).
 ///
 /// To show an instant, take its local time in the user's zone first: with the `tz` feature,
 /// [`DateTime::from_instant`] and [`DateTime::from_unix_millis_in`] do it for an IANA zone;
@@ -128,8 +140,18 @@ impl DateTime {
         })
     }
 
+    #[cfg(feature = "non-gregorian-calendars")]
     fn to_icu(self) -> Result<icu::time::DateTime<Iso>> {
         let date = Date::try_new_iso(self.year, self.month, self.day)
+            .map_err(|error| IntlError::InvalidDateTime(error.to_string()))?;
+        let time = Time::try_new(self.hour, self.minute, self.second, self.nanosecond)
+            .map_err(|error| IntlError::InvalidDateTime(error.to_string()))?;
+        Ok(icu::time::DateTime { date, time })
+    }
+
+    #[cfg(not(feature = "non-gregorian-calendars"))]
+    fn to_icu(self) -> Result<icu::time::DateTime<Gregorian>> {
+        let date = Date::try_new_gregorian(self.year, self.month, self.day)
             .map_err(|error| IntlError::InvalidDateTime(error.to_string()))?;
         let time = Time::try_new(self.hour, self.minute, self.second, self.nanosecond)
             .map_err(|error| IntlError::InvalidDateTime(error.to_string()))?;
@@ -302,7 +324,19 @@ impl Default for DateTimeOptions {
     }
 }
 
-/// Formats dates and times of day for a locale, in its calendar, words and order.
+#[cfg(feature = "non-gregorian-calendars")]
+type InnerDateTimeFormatter = IcuFormatter<CompositeDateTimeFieldSet>;
+#[cfg(not(feature = "non-gregorian-calendars"))]
+type InnerDateTimeFormatter = IcuFixedFormatter<Gregorian, CompositeDateTimeFieldSet>;
+
+#[cfg(feature = "non-gregorian-calendars")]
+type InnerDateRangeFormatter = IcuRangeFormatter<CompositeDateTimeFieldSet>;
+#[cfg(not(feature = "non-gregorian-calendars"))]
+type InnerDateRangeFormatter = IcuFixedRangeFormatter<Gregorian, CompositeDateTimeFieldSet>;
+
+/// Formats dates and times of day for a locale, in its words and order (on the Gregorian
+/// calendar by default, or in the locale's own calendar with the `non-gregorian-calendars`
+/// feature).
 ///
 /// ```
 /// use dxn_intl::{DateTime, DateTimeFormatter, DateTimeOptions, HourCycle, Length, parse_locale};
@@ -319,7 +353,7 @@ impl Default for DateTimeOptions {
 /// ```
 #[derive(Debug)]
 pub struct DateTimeFormatter {
-    formatter: IcuFormatter<CompositeDateTimeFieldSet>,
+    formatter: InnerDateTimeFormatter,
 }
 
 impl DateTimeOptions {
@@ -360,8 +394,9 @@ impl DateTimeOptions {
 impl DateTimeFormatter {
     /// A formatter for `locale` showing what `options` asks for.
     pub fn new(locale: &Locale, options: DateTimeOptions) -> Result<Self> {
-        let formatter = IcuFormatter::try_new(options.preferences(locale), options.field_set()?)
-            .map_err(|error| IntlError::Data(error.to_string()))?;
+        let formatter =
+            InnerDateTimeFormatter::try_new(options.preferences(locale), options.field_set()?)
+                .map_err(|error| IntlError::Data(error.to_string()))?;
         Ok(Self { formatter })
     }
 
@@ -430,9 +465,9 @@ fn range_separator(locale: &Locale) -> Result<String> {
     let options = DateTimeOptions::date(Length::Short);
     let prefs = options.preferences(locale);
     let field_set = options.field_set()?;
-    let single = IcuFormatter::try_new(prefs, field_set)
+    let single = InnerDateTimeFormatter::try_new(prefs, field_set)
         .map_err(|error| IntlError::Data(error.to_string()))?;
-    let Ok(range) = IcuRangeFormatter::try_new(prefs, field_set) else {
+    let Ok(range) = InnerDateRangeFormatter::try_new(prefs, field_set) else {
         return Ok(FALLBACK.to_string());
     };
     let start = DateTime::date(2001, 2, 3)?.to_icu()?;
